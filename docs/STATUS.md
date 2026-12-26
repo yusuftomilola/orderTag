@@ -17,17 +17,12 @@ Last updated: 26 December 2026
 - [x] Vault owners can move out tokens sent by mistake (vaults deployed from 26 December 2026, second version)
 - [x] Checkout adds USDC to a wallet, warns about a low balance, and names what arrived when a payment is refused
 - [x] `npm run audit:payments`: checks every order in the database against Stellar
-
-## In progress
-
-- [ ] **Test with the real wallet.** Everything so far was signed by throwaway test keys. Using Varial (formerly
-      Freighter) 5.52 or later. Deploying a vault worked. Still to do: pay an order from the checkout page, withdraw.
+- [x] Tested with a real Varial wallet on the live site: vault, payment, withdrawal
 
 ## To do
 
-1. [ ] Finish the real wallet test above, on the live site
-2. [ ] Set a spending limit in Railway
-3. [ ] Record the demo video
+1. [ ] Set a spending limit in Railway
+2. [ ] Record the demo video
 
 ### Demo video outline
 
