@@ -7,6 +7,7 @@ import { Merchant, Order, Payment, SyncState, Withdrawal } from '../database/ent
 import { TransferEvent, WithdrawEvent, decodeEvent } from '../stellar/events';
 import { StellarService } from '../stellar/stellar.service';
 import { classify } from './classify';
+import { RefundService } from './refund.service';
 import { vaultEvents } from './vault-events';
 
 const LEDGERS_PER_SCAN = 2000;
@@ -26,6 +27,7 @@ export class ReconcilerService implements OnApplicationBootstrap, OnApplicationS
   constructor(
     @InjectDataSource() private readonly db: DataSource,
     private readonly stellar: StellarService,
+    private readonly refunds: RefundService,
   ) {}
 
   onApplicationBootstrap() {
@@ -74,6 +76,7 @@ export class ReconcilerService implements OnApplicationBootstrap, OnApplicationS
     state.lastLedger = end;
     await states.save(state);
     if (end < latest) return true;
+    await this.refunds.settlePending();
     await this.expireOrders(new Date(Number(closeTime) * 1000));
     return false;
   }

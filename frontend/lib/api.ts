@@ -47,6 +47,9 @@ export interface Payment {
   ledgerClosedAt: string;
   verifiedAt: string;
   resolvedAt: string | null;
+  /** Set once a refund is sent. It is only complete when `refundedAt` is set too. */
+  refundTransactionHash: string | null;
+  refundedAt: string | null;
 }
 
 export interface Page<T> {
@@ -75,7 +78,7 @@ export interface Vault {
   assetCode: string;
   assetContractAddress: string;
   balance: string | null;
-  withdrawals: { id: string; transactionHash: string; destinationAddress: string; amount: string; ledgerClosedAt: string }[];
+  withdrawals: { id: string; transactionHash: string; destinationAddress: string; amount: string; ledgerClosedAt: string; isRefund: boolean }[];
 }
 
 export interface OtherTokens {
@@ -103,6 +106,7 @@ export interface Checkout {
     ledgerSequence: number;
     assetCode: string | null;
     amount: string;
+    refundTransactionHash: string | null;
   } | null;
 }
 

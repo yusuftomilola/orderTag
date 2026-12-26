@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { Asset, StrKey, TransactionBuilder, extractBaseAddress } from '@stellar/stellar-sdk';
 import dotenv from 'dotenv';
 import pg from 'pg';
-import { USDC_SAC, account, ensureUsdc, explorer, invoke, passphrase, root, transferOp } from './testnet.mjs';
+import { USDC_SAC, account, ensureUsdc, explorer, horizon, invoke, passphrase, root, transferOp, usdcBalance } from './testnet.mjs';
 
 dotenv.config({ path: join(root, 'backend/.env'), quiet: true });
 const PORT = 4010;
@@ -65,6 +65,8 @@ const createOrder = (amount) =>
   merchant('POST', '/orders', { orderReference: `E2E-${run}-${++n}`, description: 'End-to-end test order', amount });
 const payDirect = async (order, amount, token = USDC_SAC) =>
   (await invoke(customer, transferOp(token, customer.publicKey(), order.paymentAddress, amount))).hash;
+const xlmBalance = async (address) =>
+  Number((await horizon.loadAccount(address)).balances.find((b) => b.asset_type === 'native').balance);
 const orderWhen = (id, check, what) =>
   until(what, async () => { const o = await merchant('GET', `/orders/${id}`); return check(o) && o; });
 
@@ -141,6 +143,59 @@ try {
   assert.deepEqual(wrongSeen.payments[0].expected, { amount: '1.00', assetCode: 'USDC' });
   pass('wrong asset (XLM) is an exception', wrongHash);
 
+  // Refunds: the merchant's wallet returns exactly what was sent, to whoever sent it.
+  const refund = async (payment) => {
+    const { xdr } = await merchant('POST', `/payments/${payment.id}/refund/prepare`);
+    const signed = { signedXdr: sign(xdr, owner) };
+    const { hash } = await merchant('POST', `/payments/${payment.id}/refund/submit`, signed);
+    return { hash, signed, xdr };
+  };
+  const mistaken = await createOrder('4');
+  const xlmBefore = await xlmBalance(customer.publicKey());
+  await payDirect(mistaken, 30_000_000n, Asset.native().contractId(passphrase));
+  await payDirect(mistaken, 10_000_000n);
+  const both = await orderWhen(mistaken.id, (o) => o.payments.length === 2, 'two wrong payments');
+  const [xlm, usdc] = ['WRONG_ASSET', 'WRONG_AMOUNT'].map((k) => both.payments.find((p) => p.outcome === k));
+  await other('POST', `/payments/${xlm.id}/refund/prepare`, undefined, 404);
+  const accepted = twice.payments.find((p) => p.outcome === 'ACCEPTED');
+  await merchant('POST', `/payments/${accepted.id}/refund/prepare`, undefined, 400);
+
+  const first = await refund(xlm);
+  assert((await xlmBalance(customer.publicKey())) > xlmBefore - 1, 'the 3 XLM came back');
+  assert.equal((await merchant('GET', `/orders/${mistaken.id}`)).status, 'EXCEPTION', 'one wrong payment is left');
+  await merchant('POST', `/payments/${xlm.id}/refund/prepare`, undefined, 409);
+  await merchant('POST', `/payments/${xlm.id}/refund/submit`, first.signed, 409);
+  await merchant('POST', `/payments/${usdc.id}/refund/submit`, first.signed, 400);
+  pass('wrong token refunded to its sender, once', first.hash);
+
+  // Two refunds of the same payment, signed separately and sent together.
+  const usdcBefore = Number(await usdcBalance(customer.publicKey()));
+  const a = await merchant('POST', `/payments/${usdc.id}/refund/prepare`);
+  const b = TransactionBuilder.cloneFrom(TransactionBuilder.fromXdr(a.xdr, passphrase), { fee: '2000000' }).build().toXdr();
+  const send = (xdr) => merchant('POST', `/payments/${usdc.id}/refund/submit`, { signedXdr: sign(xdr, owner) });
+  const results = await Promise.allSettled([send(a.xdr), send(b)]);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  const clean = await merchant('GET', `/orders/${mistaken.id}`);
+  assert.equal(clean.status, 'PENDING');
+  assert(clean.payments.every((p) => p.refundedAt && p.resolvedAt));
+  assert.equal(Number(await usdcBalance(customer.publicKey())).toFixed(7), (usdcBefore + 1).toFixed(7));
+  assert.equal((await visitor('GET', `/checkout/${mistaken.id}`)).payment.refundTransactionHash !== null, true);
+  pass('two refunds sent at once pay out only once', results.find((r) => r.value)?.value.hash);
+
+  await payDirect(mistaken, 40_000_000n);
+  await orderWhen(mistaken.id, (o) => o.status === 'PAID', 'payment after refunds');
+  pass('the order can still be paid after its refunds');
+
+  // As if the API had stopped between sending a refund and recording the result.
+  const cut = await createOrder('6');
+  await payDirect(cut, 10_000_000n);
+  const { payments: [cutPayment] } = await orderWhen(cut.id, (o) => o.status === 'EXCEPTION', 'exception');
+  const cutRefund = await refund(cutPayment);
+  await db.query('UPDATE payments SET refunded_at = NULL, resolved_at = NULL WHERE id = $1', [cutPayment.id]);
+  await db.query(`UPDATE orders SET status = 'EXCEPTION' WHERE id = $1`, [cut.id]);
+  await orderWhen(cut.id, (o) => o.status === 'PENDING' && o.payments[0].refundedAt, 'refund to be confirmed later');
+  pass('an interrupted refund is confirmed from Stellar', cutRefund.hash);
+
   const late = await createOrder('0.5');
   await db.query(`UPDATE orders SET expires_at = now() - interval '1 minute' WHERE id = $1`, [late.id]);
   await orderWhen(late.id, (o) => o.status === 'EXPIRED', 'order to expire');
@@ -177,9 +232,9 @@ try {
   const withdrawn = await merchant('POST', '/vault/withdraw/submit', { ...request, signedXdr: sign(prepared.xdr, owner) });
   const history = await until('withdrawal record', async () => {
     const v = await merchant('GET', '/vault');
-    return v.withdrawals.length === 1 && v;
+    return v.withdrawals.some((w) => !w.isRefund) && v;
   });
-  assert.equal(history.withdrawals[0].transactionHash, withdrawn.hash);
+  assert.equal(history.withdrawals.find((w) => !w.isRefund).transactionHash, withdrawn.hash);
   assert.equal(Number(history.balance).toFixed(7), (balance - 1.5).toFixed(7));
   pass('owner withdrew 1.50 USDC', withdrawn.hash);
 
@@ -213,8 +268,8 @@ try {
   pass('another wallet cannot withdraw or recover');
 
   const summary = await merchant('GET', '/dashboard');
-  assert.equal(summary.paidOrders, 3);
-  assert.equal(summary.collected, '3.75');
+  assert.equal(summary.paidOrders, 4);
+  assert.equal(summary.collected, '7.75');
   assert.equal(summary.openExceptions, 3);
   pass('dashboard totals match');
   console.log('\nALL END-TO-END CHECKS PASSED');

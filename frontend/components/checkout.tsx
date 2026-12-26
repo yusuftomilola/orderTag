@@ -6,8 +6,10 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { ApiError, type Checkout, api } from "@/lib/api";
 import { describeAmount, explorerTx, formatAmount, formatDate, outcomeText, shorten } from "@/lib/format";
+import { isDemoAddress, openDemoWallet, sendMistake } from "@/lib/demo-wallet";
 import { useUi } from "@/lib/store";
 import { WALLET_INSTALL_URL, WALLET_MIN_VERSION, WalletMissingError, connectWallet, signAndSubmit } from "@/lib/wallet";
+import { DemoLink } from "./demo";
 import { Logo } from "./logo";
 import { Button, CopyButton, Details, Empty, LoadError, Loading, Notice, PaymentAddress, TxLink } from "./ui";
 
@@ -30,6 +32,7 @@ export function CheckoutView() {
 
   return (
     <>
+      <DemoLink orderId={id} />
       <div className="mb-5 flex items-center justify-between gap-4">
         <p className="min-w-0 truncate font-semibold">{order.merchantName}</p>
         <span className="shrink-0 rounded-full bg-idle-soft px-3 py-1 text-xs font-medium text-muted">Stellar Testnet</span>
@@ -78,6 +81,19 @@ function Payment({ order, sentHash, onSent }: { order: Checkout; sentHash?: stri
     onSuccess: (result) => onSent(result.hash),
   });
 
+  const demo = useMutation({
+    mutationFn: () => openDemoWallet("customer", Number(order.amount)),
+    onSuccess: (address) => {
+      setWalletAddress(address);
+      return queryClient.invalidateQueries({ queryKey: ["wallet-balance"] });
+    },
+  });
+  const mistake = useMutation({
+    mutationFn: ({ asset, amount }: { asset: "XLM" | "USDC"; amount: string }) =>
+      sendMistake(walletAddress!, order.paymentAddress, asset, amount),
+    onSuccess: onSent,
+  });
+
   // Only the server's order status decides success. A sent transaction is still "checking".
   const rejected = order.payment && order.payment.outcome !== "ACCEPTED" ? order.payment : null;
   const checking = sentHash && rejected?.transactionHash !== sentHash;
@@ -95,14 +111,25 @@ function Payment({ order, sentHash, onSent }: { order: Checkout; sentHash?: stri
     return <Empty title="This payment link has expired">Ask {order.merchantName} for a new one. Do not send a payment to this order.</Empty>;
   }
 
-  const error = connect.error ?? addUsdc.error ?? pay.error;
+  const error = connect.error ?? demo.error ?? addUsdc.error ?? pay.error ?? mistake.error;
+  const isDemo = isDemoAddress(walletAddress);
+  const busy = pay.isPending || addUsdc.isPending || connect.isPending || demo.isPending || mistake.isPending;
   // If the balance cannot be read, payment stays available: the server checks it again anyway.
   const usdc = balance.data?.usdc;
   const needsUsdc = usdc === null;
   const short = typeof usdc === "string" && Number(usdc) < Number(order.amount);
   return (
     <div className="space-y-5 px-6 py-6">
-      {rejected && (
+      {rejected?.refundTransactionHash && (
+        <Notice tone="info">
+          <p className="font-semibold">Your last payment was refunded</p>
+          <p className="mt-1">
+            {describeAmount(rejected.amount, rejected.assetCode)} went back to the account it came from. You can now pay the correct amount.
+          </p>
+          <TxLink hash={rejected.refundTransactionHash} />
+        </Notice>
+      )}
+      {rejected && !rejected.refundTransactionHash && (
         <Notice>
           <p className="font-semibold">{outcomeText[rejected.outcome].label}: this order is not paid</p>
           {(rejected.outcome === "WRONG_ASSET" || rejected.outcome === "WRONG_AMOUNT") && (
@@ -133,15 +160,16 @@ function Payment({ order, sentHash, onSent }: { order: Checkout; sentHash?: stri
         <>
           <div className="flex items-center justify-between rounded-md bg-canvas px-4 py-3 text-sm">
             <span>
-              Paying from <span className="font-mono text-[13px]">{shorten(walletAddress, 4)}</span>
+              {isDemo ? "Demo wallet" : "Paying from"} <span className="font-mono text-[13px]">{shorten(walletAddress, 4)}</span>
             </span>
             <button
               onClick={() => {
                 pay.reset();
                 addUsdc.reset();
-                connect.mutate();
+                mistake.reset();
+                setWalletAddress(null);
               }}
-              disabled={pay.isPending || addUsdc.isPending || connect.isPending}
+              disabled={busy}
               className="font-medium text-brand hover:underline disabled:opacity-55"
             >
               Change
@@ -164,7 +192,7 @@ function Payment({ order, sentHash, onSent }: { order: Checkout; sentHash?: stri
               </Button>
             </>
           ) : (
-            <Button className="h-12 w-full text-base" busy={pay.isPending} disabled={short} onClick={() => pay.mutate(walletAddress)}>
+            <Button className="h-12 w-full text-base" busy={pay.isPending} disabled={short || busy} onClick={() => pay.mutate(walletAddress)}>
               {!pay.isPending
                 ? `Pay ${formatAmount(order.amount)} ${order.assetCode}`
                 : step === "approve"
@@ -174,13 +202,43 @@ function Payment({ order, sentHash, onSent }: { order: Checkout; sentHash?: stri
           )}
         </>
       ) : (
-        <Button className="h-12 w-full text-base" busy={connect.isPending} onClick={() => connect.mutate()}>
-          {!connect.isPending && <Wallet className="size-5" aria-hidden />} Connect wallet
-        </Button>
+        <div className="space-y-3">
+          <Button className="h-12 w-full text-base" busy={connect.isPending} disabled={busy} onClick={() => connect.mutate()}>
+            {!connect.isPending && <Wallet className="size-5" aria-hidden />} Connect wallet
+          </Button>
+          <Button variant="secondary" className="h-12 w-full text-base" busy={demo.isPending} disabled={busy} onClick={() => demo.mutate()}>
+            {demo.isPending ? "Creating and funding a demo wallet" : "Use a demo wallet"}
+          </Button>
+          <p className="text-sm text-muted">
+            The demo wallet needs no extension. It is a throwaway Testnet key kept in this browser, filled with free test money.
+          </p>
+        </div>
       )}
-      <p className="text-sm text-muted">
-        Pay from a desktop browser with the Varial extension (formerly Freighter), version {WALLET_MIN_VERSION} or later, on Test Net.
-      </p>
+      {walletAddress && isDemo && (
+        <div className="rounded-md border border-dashed border-line p-4 text-sm">
+          <p className="font-medium">Make a mistake on purpose</p>
+          <p className="mt-1 text-muted">Send a wrong payment straight to this order&apos;s address and see what the seller sees.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button variant="secondary" disabled={busy} onClick={() => mistake.mutate({ asset: "XLM", amount: "5" })}>
+              Send 5 XLM instead
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={busy || short || needsUsdc}
+              onClick={() => mistake.mutate({ asset: "USDC", amount: (Number(order.amount) / 2).toFixed(7) })}
+            >
+              Send half the amount
+            </Button>
+          </div>
+          {mistake.isPending && <p className="mt-3 text-muted">Sending to Stellar</p>}
+        </div>
+      )}
+      {!isDemo && (
+        <p className="text-sm text-muted">
+          To connect your own wallet, use a desktop browser with the Varial extension (formerly Freighter), version {WALLET_MIN_VERSION} or
+          later, on Test Net.
+        </p>
+      )}
       {order.expiresAt && <p className="text-sm text-muted">Pay before {formatDate(order.expiresAt)}.</p>}
       <details className="text-sm">
         <summary className="font-medium text-muted hover:text-ink">Payment address</summary>

@@ -54,5 +54,7 @@ export const paymentView = (p: Payment) => {
     ledgerClosedAt: p.ledgerClosedAt,
     verifiedAt: p.verifiedAt,
     resolvedAt: p.resolvedAt,
+    refundTransactionHash: p.refundTransactionHash,
+    refundedAt: p.refundedAt,
   };
 };

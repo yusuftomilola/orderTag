@@ -12,6 +12,8 @@ import { DashboardController } from './dashboard/dashboard.controller';
 import { HealthController } from './dashboard/health.controller';
 import { databaseOptions, entities } from './database/options';
 import { OrdersController } from './orders/orders.controller';
+import { RefundController } from './payments/refund.controller';
+import { RefundService } from './payments/refund.service';
 import { ReconcilerService } from './payments/reconciler.service';
 import { StellarService } from './stellar/stellar.service';
 import { VaultController } from './vault/vault.controller';
@@ -31,7 +33,8 @@ import { VaultController } from './vault/vault.controller';
     DashboardController,
     HealthController,
     WalletController,
+    RefundController,
   ],
-  providers: [StellarService, ReconcilerService, { provide: APP_GUARD, useClass: ClientThrottlerGuard }],
+  providers: [StellarService, ReconcilerService, RefundService, { provide: APP_GUARD, useClass: ClientThrottlerGuard }],
 })
 export class AppModule {}

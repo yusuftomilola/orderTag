@@ -4,7 +4,9 @@ import { useQuery } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { DemoLink } from "@/components/demo";
 import { ResolveButton } from "@/components/payments-table";
+import { Refund } from "@/components/refund-button";
 import { QrCode } from "@/components/qr-code";
 import { Amount, Card, CopyButton, Details, Empty, LoadError, Loading, Notice, OutcomeBadge, PageHeader, PaymentAddress, StatusBadge, TxLink } from "@/components/ui";
 import { type Order, type Payment, api } from "@/lib/api";
@@ -24,6 +26,7 @@ export default function OrderPage() {
   return (
     <>
       <title>{`${order.orderReference} | OrderTag`}</title>
+      <DemoLink orderId={id} />
       <Link href="/orders" className="text-sm text-muted hover:underline">
         Orders
       </Link>
@@ -33,7 +36,7 @@ export default function OrderPage() {
           {order.status === "EXCEPTION" && (
             <Notice>
               A payment reached this order but was not accepted, so the order is not paid. See the reason below. If the link has not
-              expired, the customer can still pay the correct amount.
+              expired, the customer can still pay the correct amount. You can refund the wrong payment below.
             </Notice>
           )}
           <Card title="Payments">
@@ -60,6 +63,7 @@ export default function OrderPage() {
                       </span>
                       <span>Ledger {p.ledgerSequence}</span>
                       <span>{formatDate(p.ledgerClosedAt)}</span>
+                      <Refund payment={p} />
                       <ResolveButton payment={p} />
                     </p>
                   </li>

@@ -9,8 +9,9 @@ import { z } from "zod";
 import { Amount, Button, Card, ConfirmDialog, CopyButton, Details, Empty, Field, LoadError, Loading, Notice, PageHeader, TxLink } from "@/components/ui";
 import { type OtherTokens, type Vault, api } from "@/lib/api";
 import { describeAmount, explorerContract, formatAmount, formatDate, shorten } from "@/lib/format";
+import { openDemoWallet } from "@/lib/demo-wallet";
 import { toast } from "@/lib/store";
-import { WALLET_INSTALL_URL, WalletMissingError, connectWallet, signAndSubmit } from "@/lib/wallet";
+import { WALLET_INSTALL_URL, WalletMissingError, connectOwner, connectWallet, signAndSubmit } from "@/lib/wallet";
 
 export default function VaultPage() {
   const { data, error, refetch } = useQuery({ queryKey: ["vault"], queryFn: () => api<Vault>("/vault"), refetchInterval: 10_000 });
@@ -47,8 +48,8 @@ function WalletError({ error }: { error: Error }) {
 function VaultSetup() {
   const queryClient = useQueryClient();
   const deploy = useMutation({
-    mutationFn: async () => {
-      const wallet = await connectWallet();
+    mutationFn: async (kind: "extension" | "demo") => {
+      const wallet = kind === "demo" ? await openDemoWallet("merchant") : await connectWallet();
       const result = await signAndSubmit("/vault/deploy", wallet, { wallet });
       if (result.status === "PENDING") throw new Error("Stellar is taking longer than usual. Wait a minute, then reload this page.");
     },
@@ -70,9 +71,18 @@ function VaultSetup() {
           <li>Connect below and approve the deployment.</li>
         </ol>
         {deploy.error && <WalletError error={deploy.error} />}
-        <Button busy={deploy.isPending} onClick={() => deploy.mutate()}>
-          {deploy.isPending ? "Waiting for wallet and network" : "Connect wallet and deploy"}
-        </Button>
+        <div className="flex flex-wrap gap-3">
+          <Button busy={deploy.isPending} onClick={() => deploy.mutate("extension")}>
+            {deploy.isPending ? "Waiting for wallet and network" : "Connect wallet and deploy"}
+          </Button>
+          <Button variant="secondary" disabled={deploy.isPending} onClick={() => deploy.mutate("demo")}>
+            Use a demo wallet
+          </Button>
+        </div>
+        <p className="text-muted">
+          No wallet? A demo wallet is a throwaway Testnet key kept in this browser. If you clear the browser&apos;s data, you lose access to
+          that vault.
+        </p>
       </div>
     </Card>
   );
@@ -84,8 +94,7 @@ function MistakenTokens({ owner }: { owner: string }) {
   const { data } = useQuery({ queryKey: ["vault", "other-tokens"], queryFn: () => api<OtherTokens>("/vault/other-tokens"), refetchInterval: 30_000 });
   const recover = useMutation({
     mutationFn: async ({ token, amountAtomic }: OtherTokens["tokens"][number]) => {
-      const wallet = await connectWallet();
-      if (wallet !== owner) throw new Error(`Switch your wallet to the authorized account, ${shorten(owner, 4)}.`);
+      const wallet = await connectOwner(owner);
       return signAndSubmit("/vault/recover", wallet, { token, amountAtomic });
     },
     onSuccess: (result) => {
@@ -99,7 +108,7 @@ function MistakenTokens({ owner }: { owner: string }) {
       <div className="space-y-4 p-5 text-sm">
         <p className="text-muted">
           {data.canRecover
-            ? "Customers sent these by mistake. Move them to your authorized wallet, then refund the sender from there."
+            ? "Customers sent these by mistake. To return one, open its order and choose Refund sender. You can also move them to your own wallet."
             : "Customers sent these by mistake. This vault was deployed from an earlier version that can only release USDC, so they cannot be moved."}
         </p>
         {recover.error && <WalletError error={recover.error} />}
@@ -136,8 +145,7 @@ function VaultDetails({ vault, address, owner }: { vault: Vault; address: string
 
   const withdraw = useMutation({
     mutationFn: async (request: z.infer<typeof schema>) => {
-      const wallet = await connectWallet();
-      if (wallet !== owner) throw new Error(`Switch your wallet to the authorized account, ${shorten(owner, 4)}.`);
+      const wallet = await connectOwner(owner);
       return signAndSubmit("/vault/withdraw", wallet, request);
     },
     onSuccess: (result) => {
@@ -204,7 +212,7 @@ function VaultDetails({ vault, address, owner }: { vault: Vault; address: string
               <li key={w.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                 <Amount value={w.amount} asset={vault.assetCode} className="font-medium" />
                 <span className="text-muted">
-                  To <span className="font-mono text-[13px]">{shorten(w.destinationAddress, 4)}</span>
+                  {w.isRefund ? "Refund to" : "To"} <span className="font-mono text-[13px]">{shorten(w.destinationAddress, 4)}</span>
                 </span>
                 <TxLink hash={w.transactionHash} />
                 <span className="text-muted">{formatDate(w.ledgerClosedAt)}</span>

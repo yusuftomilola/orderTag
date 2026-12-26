@@ -54,9 +54,13 @@ export class StellarService {
   /**
    * Submits a wallet-signed transaction after checking that it performs exactly
    * the operation `expected` returns for its source account. Resubmitting the
-   * same transaction is safe.
+   * same transaction is safe. `beforeSend` can still stop it by throwing.
    */
-  async submit(signedXdr: string, expected: (source: string) => SorobanOperation): Promise<SubmitResult> {
+  async submit(
+    signedXdr: string,
+    expected: (source: string) => SorobanOperation,
+    beforeSend?: (hash: string) => Promise<void>,
+  ): Promise<SubmitResult> {
     const tx = this.parse(signedXdr);
     const [operation, ...rest] = tx.operations;
     if (rest.length || operation?.type !== 'invokeHostFunction' || operation.source) {
@@ -66,6 +70,7 @@ export class StellarService {
     if (operation.func.toXdr('base64') !== wanted.hostFunction.toXdr('base64')) {
       throw new BadRequestException('The signed transaction does not match this request');
     }
+    await beforeSend?.(Buffer.from(tx.hash()).toString('hex'));
     return this.relay(tx);
   }
 

@@ -70,6 +70,10 @@ export class Payment {
   @Column('timestamptz', { name: 'ledger_closed_at' }) ledgerClosedAt: Date;
   @Column('timestamptz', { name: 'verified_at' }) verifiedAt: Date;
   @Column('timestamptz', { name: 'resolved_at', nullable: true }) resolvedAt: Date | null;
+  /** Set just before a refund is sent. It is only done once `refundedAt` is set too. */
+  @Column('varchar', { name: 'refund_transaction_hash', nullable: true }) refundTransactionHash: string | null;
+  @Column('timestamptz', { name: 'refund_started_at', nullable: true }) refundStartedAt: Date | null;
+  @Column('timestamptz', { name: 'refunded_at', nullable: true }) refundedAt: Date | null;
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' }) createdAt: Date;
 }
 

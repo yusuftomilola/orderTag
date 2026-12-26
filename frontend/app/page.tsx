@@ -6,7 +6,7 @@ import { buttonClass } from "@/lib/styles";
 const steps = [
   ["Create an order", "OrderTag derives a payment address that belongs to that order alone. No new contract is deployed."],
   ["Share the checkout link", "Your customer connects a Stellar wallet and approves the exact USDC amount."],
-  ["See it matched", "OrderTag reads the transfer from Stellar, checks asset, amount and address, then marks the order paid."],
+  ["See it matched", "OrderTag reads the transfer from Stellar, checks asset, amount and address, then marks the order paid. A wrong payment is flagged, and refunded in one click."],
 ];
 
 // A real order from the Testnet proof in the README.
@@ -26,9 +26,15 @@ export default function HomePage() {
         <p className="mt-5 max-w-xl text-lg text-muted">
           OrderTag gives each order its own Stellar payment address, then verifies and matches incoming USDC for you.
         </p>
-        <Link href="/register" className={`mt-8 ${buttonClass()}`}>
-          Create an account
-        </Link>
+        <div className="mt-8 flex flex-wrap gap-3">
+          <Link href="/demo" className={buttonClass()}>
+            Try the demo
+          </Link>
+          <Link href="/register" className={buttonClass("secondary")}>
+            Create an account
+          </Link>
+        </div>
+        <p className="mt-3 text-sm text-muted">The demo takes about two minutes and needs no wallet or sign-up.</p>
 
         <figure className="mt-16 rounded-lg border border-line bg-surface p-6 sm:p-8">
           <div className="text-base sm:text-lg">

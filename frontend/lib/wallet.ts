@@ -1,5 +1,7 @@
 import { getNetworkDetails, isConnected, requestAccess, signTransaction } from "@stellar/varial-sdk";
 import { api } from "./api";
+import { isDemoAddress, signWithDemo } from "./demo-wallet";
+import { shorten } from "./format";
 
 const TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
 
@@ -26,6 +28,26 @@ export async function connectWallet(): Promise<string> {
   return access.address;
 }
 
+/** Connects the wallet that owns the merchant's vault. */
+export async function connectOwner(owner: string): Promise<string> {
+  if (isDemoAddress(owner)) return owner;
+  const wallet = await connectWallet();
+  if (wallet !== owner) throw new Error(`Switch your wallet to the authorized account, ${shorten(owner, 4)}.`);
+  return wallet;
+}
+
+async function sign(xdr: string, address: string): Promise<string> {
+  if (isDemoAddress(address)) return signWithDemo(xdr, address);
+  const signed = await signTransaction(xdr, { networkPassphrase: TESTNET_PASSPHRASE, address });
+  if (signed.error || !signed.signedTxXdr) {
+    throw new Error(signed.error?.message ?? "The wallet did not sign the transaction.");
+  }
+  if (signed.signerAddress && signed.signerAddress !== address) {
+    throw new Error("The wallet signed with a different account. Reconnect and try again.");
+  }
+  return signed.signedTxXdr;
+}
+
 interface Submission {
   hash: string;
   status: "SUCCESS" | "PENDING";
@@ -37,18 +59,12 @@ interface Submission {
  */
 export async function signAndSubmit(path: string, address: string, body: object, onSigned?: () => void): Promise<Submission> {
   const { xdr } = await api<{ xdr: string }>(`${path}/prepare`, { body });
-  const signed = await signTransaction(xdr, { networkPassphrase: TESTNET_PASSPHRASE, address });
-  if (signed.error || !signed.signedTxXdr) {
-    throw new Error(signed.error?.message ?? "The wallet did not sign the transaction.");
-  }
-  if (signed.signerAddress && signed.signerAddress !== address) {
-    throw new Error("The wallet signed with a different account. Reconnect and try again.");
-  }
+  const signedXdr = await sign(xdr, address);
   onSigned?.();
   // Resubmitting the same signed transaction is safe, so use it to wait for slow ledgers.
   let result: Submission = { hash: "", status: "PENDING" };
   for (let attempt = 0; attempt < 3 && result.status === "PENDING"; attempt++) {
-    result = await api<Submission>(`${path}/submit`, { body: { ...body, signedXdr: signed.signedTxXdr } });
+    result = await api<Submission>(`${path}/submit`, { body: { ...body, signedXdr } });
   }
   return result;
 }

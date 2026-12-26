@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, CircleAlert, CircleCheck, CircleDashed, Clock, Copy, ExternalLink, LoaderCircle } from "lucide-react";
+import { Check, CircleAlert, CircleCheck, CircleDashed, Clock, Copy, ExternalLink, LoaderCircle, Undo2 } from "lucide-react";
 import { type ComponentProps, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { OrderStatus, Payment } from "@/lib/api";
 import { explorerTx, formatAmount, outcomeText, shorten } from "@/lib/format";
@@ -141,9 +141,10 @@ export function StatusBadge({ status }: { status: OrderStatus }) {
   );
 }
 
-export function OutcomeBadge({ payment }: { payment: Pick<Payment, "outcome" | "resolvedAt"> }) {
+export function OutcomeBadge({ payment }: { payment: Pick<Payment, "outcome" | "resolvedAt" | "refundedAt"> }) {
   const { label } = outcomeText[payment.outcome];
   if (payment.outcome === "ACCEPTED") return <Badge icon={CircleCheck} className="bg-brand-soft text-brand-dark">{label}</Badge>;
+  if (payment.refundedAt) return <Badge icon={Undo2} className="bg-idle-soft text-muted">{label}, refunded</Badge>;
   if (payment.resolvedAt) return <Badge icon={Check} className="bg-idle-soft text-muted">{label}, reviewed</Badge>;
   return <Badge icon={CircleAlert} className="bg-warn-soft text-warn">{label}</Badge>;
 }

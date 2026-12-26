@@ -42,7 +42,7 @@ async function audit() {
   // Older activity can no longer be replayed, so take it from the database and say so.
   const older = [...payments.values()].filter((p) => p.ledgerSequence < start);
   for (const p of older) {
-    if (p.orderId) received.add(p.orderId);
+    if (p.orderId && !p.refundedAt) received.add(p.orderId);
     if (p.orderId && p.outcome === 'ACCEPTED') paid.add(p.orderId);
     const usdc = p.assetContractAddress === vaults.get(p.destinationContractAddress)?.assetContractAddress;
     if (usdc) add(p.destinationContractAddress, BigInt(p.amountAtomic));
@@ -69,9 +69,9 @@ async function audit() {
     } else if (!order) continue;
 
     const expected = classify(event, order && { ...order, status: paid.has(order.id) ? 'PAID' : 'PENDING' });
-    if (order) received.add(order.id);
-    if (order && expected === 'ACCEPTED') paid.add(order.id);
     const saved = payments.get(event.eventId);
+    if (order && !saved?.refundedAt) received.add(order.id);
+    if (order && expected === 'ACCEPTED') paid.add(order.id);
     if (!saved) problems.push(`Missing payment ${event.transactionHash} (${expected})`);
     else if (
       saved.outcome !== expected ||
@@ -88,13 +88,22 @@ async function audit() {
     }
   }
 
+  for (const p of payments.values()) {
+    if (!p.refundedAt || p.ledgerSequence < start) continue;
+    const { status } = await stellar.server.getTransaction(p.refundTransactionHash!);
+    if (status !== 'SUCCESS') problems.push(`Refund ${p.refundTransactionHash} is ${status} on Stellar`);
+  }
+
   const names = new Map(merchants.map((m) => [m.id, m.businessName]));
   for (const order of orders) {
     const history = [...payments.values()].filter((p) => p.orderId === order.id);
     const expected = paid.has(order.id) ? ['PAID'] : received.has(order.id) ? ['EXCEPTION'] : ['PENDING', 'EXPIRED'];
     const ok = expected.includes(order.status);
     if (!ok) problems.push(`Order ${order.orderReference}: ${order.status}, chain says ${expected.join(' or ')}`);
-    const results = history.map((p) => `${p.outcome} ${p.transactionHash.slice(0, 8)}`).join(', ') || 'no payments';
+    const results =
+      history
+        .map((p) => `${p.outcome}${p.refundedAt ? ' refunded' : ''} ${p.transactionHash.slice(0, 8)}`)
+        .join(', ') || 'no payments';
     say(`${ok ? 'OK ' : 'BAD'} ${names.get(order.merchantId)} / ${order.orderReference}: ${order.status} (${results})`);
   }
   for (const [vault, merchant] of vaults) {

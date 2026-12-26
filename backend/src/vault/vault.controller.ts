@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { StrKey } from '@stellar/stellar-sdk';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { z } from 'zod';
 import { AuthGuard, CurrentMerchant } from '../auth/auth.guard';
 import { fromAtomic, toAtomic } from '../common/amount';
@@ -54,6 +54,11 @@ export class VaultController {
       vault ? this.stellar.usdcBalance(vault) : null,
       this.withdrawals.find({ where: { merchantId: merchant.id }, order: { ledgerClosedAt: 'DESC' }, take: 50 }),
     ]);
+    const refunds = await this.payments.findBy({
+      merchantId: merchant.id,
+      refundTransactionHash: In(withdrawals.map((w) => w.transactionHash)),
+    });
+    const refundHashes = new Set(refunds.map((p) => p.refundTransactionHash));
     return {
       address: vault,
       walletAddress: merchant.walletAddress,
@@ -67,6 +72,7 @@ export class VaultController {
         destinationAddress: w.destinationAddress,
         amount: fromAtomic(w.amountAtomic, config.assetDecimals),
         ledgerClosedAt: w.ledgerClosedAt,
+        isRefund: refundHashes.has(w.transactionHash),
       })),
     };
   }

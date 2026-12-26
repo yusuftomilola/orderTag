@@ -65,6 +65,7 @@ export class CheckoutController {
         senderAddress: payment.senderAddress,
         ledgerSequence: payment.ledgerSequence,
         ...receivedView(payment),
+        refundTransactionHash: payment.refundedAt && payment.refundTransactionHash,
       },
     };
   }
