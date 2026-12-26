@@ -11,21 +11,20 @@ Last updated: 26 December 2026
 - [x] Web app: dashboard, orders, transactions, vault, settings, checkout, receipt
 - [x] End-to-end test on Testnet, 16 checks (`npm run test:testnet`)
 - [x] README, and one repository for the whole project
-- [x] Hosting plan ([DEPLOYMENT.md](DEPLOYMENT.md)), with rate limiting tested through the web proxy locally
+- [x] Pushed to GitHub: https://github.com/yusuftomilola/orderTag
+- [x] Deployed to Railway: https://ordertag-production.up.railway.app ([how it is set up](DEPLOYMENT.md))
+- [x] Checked on the live site with test keys: sign-up, vault, order, payment, withdrawal and rate limits
 
 ## In progress
 
 - [ ] **Test with the real wallet.** Everything so far was signed by throwaway test keys. Using Varial (formerly
       Freighter) 5.52 or later: deploy a vault, pay an order, withdraw.
-- [ ] **Deployment.** The plan is ready. It needs a GitHub repository and a Railway account.
 
 ## To do
 
-1. [ ] First commit, then push to GitHub
-2. [ ] Deploy to Railway by following [DEPLOYMENT.md](DEPLOYMENT.md)
-3. [ ] Repeat the real wallet test on the deployed site
-4. [ ] Add the live address to the README
-5. [ ] Record the demo video, once everything above is done
+1. [ ] Finish the real wallet test above, on the live site
+2. [ ] Set a spending limit in Railway
+3. [ ] Record the demo video
 
 ### Demo video outline
 

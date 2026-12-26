@@ -7,6 +7,8 @@ It uses the muxed contract addresses introduced in Stellar Protocol 30 (CAP-84).
 contract, called a vault. Each order gets a random 64-bit identifier, and combining the two gives a unique address
 starting with `W`. The identifier comes back in the payment event, which tells OrderTag what the payment was for.
 
+**Live site:** https://ordertag-production.up.railway.app
+
 > OrderTag runs on **Stellar Testnet only**. The vault contract has not been audited. Do not use real funds.
 
 ## How a payment works
@@ -80,6 +82,7 @@ npm run dev                           # http://localhost:3000
 | `WEB_URL` | Public address of the web app, used in checkout links |
 | `COOKIE_SECURE` | Set to `true` when served over HTTPS |
 | `TRUST_PROXY` | Proxies allowed to report the client IP. Default `loopback`. |
+| `CLIENT_IP_HEADER` | Header holding the visitor's address, for rate limits. `x-real-ip` on Railway, otherwise empty. |
 | `STELLAR_RPC_URL` | Testnet RPC endpoint |
 | `USDC_ISSUER` | Issuer of the accepted USDC. Default is Circle's Testnet issuer. |
 | `VAULT_WASM_HASH` | Hash of the uploaded vault code |

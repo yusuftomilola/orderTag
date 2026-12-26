@@ -1,11 +1,14 @@
 # Deploying OrderTag
 
-Everything runs in one Railway project: the web app, the API and PostgreSQL.
+Live at https://ordertag-production.up.railway.app
+
+Everything runs in one Railway project: the web app, the API and PostgreSQL. Pushing to `main` redeploys whichever app
+changed.
 
 | Part | Where it runs |
 | --- | --- |
 | Contracts | Stellar Testnet. **Already done, nothing to host.** |
-| Web app | Railway service `web`, public |
+| Web app | Railway service `orderTag`, public |
 | API | Railway service `api`, private |
 | Database | Railway PostgreSQL |
 
@@ -28,7 +31,7 @@ README) and start with an empty database.
 
 ## Steps
 
-These have not been run on Railway yet. Setting names there may differ slightly.
+This is how the live project is set up, for reference or for rebuilding it.
 
 1. Push the repository to GitHub.
 2. In Railway, create a project and add a **PostgreSQL** database.
@@ -48,18 +51,24 @@ These have not been run on Railway yet. Setting names there may differ slightly.
      | `JWT_SECRET` | A new random value. Do not reuse your local one. |
      | `WEB_URL` | The web app's address, from step 5 |
      | `COOKIE_SECURE` | `true` |
-     | `TRUST_PROXY` | `loopback, uniquelocal, 100.64.0.0/10` |
+     | `CLIENT_IP_HEADER` | `x-real-ip` |
      | `USDC_ISSUER`, `VAULT_WASM_HASH` | Copy from `backend/.env.example` |
 
-4. Add a second service from the same repository, named `web`:
+4. Add a second service from the same repository, for the web app (`orderTag` in the live project):
    - Root directory: `/frontend`
    - Build command: `npm run build`
    - Start command: `npm run start`
+   - Variable `PORT`: `3000`
    - Variable `API_URL`: `http://api.railway.internal:4000`. It is read at build time, so set it before the first build
      and redeploy after changing it.
-5. Generate a public domain for `web`. Put it in the API's `WEB_URL`, with `https://`, and redeploy `api`.
+5. Generate a public domain for the web app, on port 3000. Put it in the API's `WEB_URL`, with `https://`, and redeploy `api`.
 
 The API creates its own tables on first start.
+
+If a build fails with "Railpack could not determine how to build the app", the service has no root directory set.
+
+`CLIENT_IP_HEADER` is safe here because Railway overwrites `X-Real-IP` on every public request and the API has no public
+domain. Do not set it if the API can be reached directly.
 
 ## Check it
 

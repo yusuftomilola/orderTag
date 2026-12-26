@@ -1,10 +1,11 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthController } from './auth/auth.controller';
 import { CheckoutController } from './checkout/checkout.controller';
+import { ClientThrottlerGuard } from './common/client-throttler.guard';
 import { config } from './common/config';
 import { DashboardController } from './dashboard/dashboard.controller';
 import { HealthController } from './dashboard/health.controller';
@@ -38,6 +39,6 @@ const entities = [Merchant, Order, Payment, Withdrawal, SyncState];
     DashboardController,
     HealthController,
   ],
-  providers: [StellarService, ReconcilerService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [StellarService, ReconcilerService, { provide: APP_GUARD, useClass: ClientThrottlerGuard }],
 })
 export class AppModule {}
