@@ -242,13 +242,17 @@ wallet, and unauthorized withdrawals.
 | Owner withdrawal | [`d281cfc4…54affd`](https://stellar.expert/explorer/testnet/tx/d281cfc49c913a0cee831f05e224b883af32c11a55a07ccf1e508d32fd54affd) |
 | Wrong token refunded to its sender | [`fcaaa19a…1e005f`](https://stellar.expert/explorer/testnet/tx/fcaaa19ac0d92ef15cacdb457b91f6a23a7ac1ac810a10a2490b7a04691e005f) |
 | Wrong amount refunded to its sender | [`6e8ee71e…5b9638`](https://stellar.expert/explorer/testnet/tx/6e8ee71e9938dc18e3a07823e20caa1f34de6636fc8312839a1df3d3ac5b9638) |
+| Live demo: 20 USDC paid from the demo wallet | [`e1b5623f…0d84e3`](https://stellar.expert/explorer/testnet/tx/e1b5623fe00c425fa19b8fbf0903652eb4ef2f6dc5fc296d48bc62ce530d84e3) |
+| Live demo: 5 XLM sent by mistake | [`401985b2…e96764`](https://stellar.expert/explorer/testnet/tx/401985b28bd21d68df9d2d1957ffd5142f61ab6376f773dfc1af9660a7e96764) |
+| Live demo: that 5 XLM refunded | [`ed6ea185…3b9516`](https://stellar.expert/explorer/testnet/tx/ed6ea185021855252c0e7503cd3f8c09c08b95813e325aff5ab7a83f5e3b9516) |
 | Owner recovered XLM sent by mistake | [`c5d78efe…268b7d`](https://stellar.expert/explorer/testnet/tx/c5d78efe0ab6b33c371cca19b5e952b807d2284663a2df10cbc4e9bbf5268b7d) |
 | Payment of 20 USDC on the live site, from the wallet extension | [`8ea309f1…96362f`](https://stellar.expert/explorer/testnet/tx/8ea309f12141010dff3fc1848b7855eb90bbfeadbc25808d76c0b01b9796362f) |
 | 110 XLM sent to a 20 USDC order on the live site, not accepted | [`5f7cc860…946725`](https://stellar.expert/explorer/testnet/tx/5f7cc860cc1441942a7aa96c4fcafdec0d249a1a8dcead83dcdc9b6783946725) |
 | Withdrawal on the live site, from the wallet extension | [`8edc400d…fc3442`](https://stellar.expert/explorer/testnet/tx/8edc400ddf3da3c9c3eb7d2e9fcbbaf26f9f330ff6d363f122623f077ffc3442) |
 
-Apart from the last three, these were signed by throwaway test keys in scripts. Testnet is reset from time to time, after
-which these links stop working.
+The live demo transactions were signed by the built-in demo wallet, and the last three in the table by the wallet
+extension. The rest were signed by throwaway test keys in scripts. Testnet is reset from time to time, after which these
+links stop working.
 
 ## Known limits
 
