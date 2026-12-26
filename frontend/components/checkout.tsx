@@ -9,7 +9,7 @@ import { describeAmount, explorerTx, formatAmount, formatDate, outcomeText, shor
 import { isDemoAddress, openDemoWallet, sendMistake } from "@/lib/demo-wallet";
 import { useUi } from "@/lib/store";
 import { WALLET_INSTALL_URL, WALLET_MIN_VERSION, WalletMissingError, connectWallet, signAndSubmit } from "@/lib/wallet";
-import { DemoLink } from "./demo";
+import { DemoLink, useIsDemoOrder } from "./demo";
 import { Logo } from "./logo";
 import { Button, CopyButton, Details, Empty, LoadError, Loading, Notice, PaymentAddress, TxLink } from "./ui";
 
@@ -59,6 +59,7 @@ function Payment({ order, sentHash, onSent }: { order: Checkout; sentHash?: stri
   const { walletAddress, setWalletAddress } = useUi();
   const [step, setStep] = useState<"approve" | "submit">("approve");
   const queryClient = useQueryClient();
+  const isDemoOrder = useIsDemoOrder(order.id);
   const balance = useQuery({
     queryKey: ["wallet-balance", walletAddress],
     queryFn: () => api<{ usdc: string | null }>("/wallet/balance", { body: { address: walletAddress } }),
@@ -118,6 +119,36 @@ function Payment({ order, sentHash, onSent }: { order: Checkout; sentHash?: stri
   const usdc = balance.data?.usdc;
   const needsUsdc = usdc === null;
   const short = typeof usdc === "string" && Number(usdc) < Number(order.amount);
+  const clearErrors = () => [connect, demo, addUsdc, pay, mistake].forEach((action) => action.reset());
+  // In the guided demo, the demo wallet is the main choice.
+  const connectButton = (
+    <Button
+      variant={isDemoOrder ? "secondary" : "primary"}
+      className="h-12 w-full text-base"
+      busy={connect.isPending}
+      disabled={busy}
+      onClick={() => {
+        clearErrors();
+        connect.mutate();
+      }}
+    >
+      {!connect.isPending && <Wallet className="size-5" aria-hidden />} {isDemoOrder ? "Connect your own wallet" : "Connect wallet"}
+    </Button>
+  );
+  const demoButton = (
+    <Button
+      variant={isDemoOrder ? "primary" : "secondary"}
+      className="h-12 w-full text-base"
+      busy={demo.isPending}
+      disabled={busy}
+      onClick={() => {
+        clearErrors();
+        demo.mutate();
+      }}
+    >
+      {demo.isPending ? "Creating and funding a demo wallet" : "Use a demo wallet"}
+    </Button>
+  );
   return (
     <div className="space-y-5 px-6 py-6">
       {rejected?.refundTransactionHash && (
@@ -154,6 +185,7 @@ function Payment({ order, sentHash, onSent }: { order: Checkout; sentHash?: stri
               Get Varial
             </a>
           )}
+          {error instanceof WalletMissingError && " Or use a demo wallet, which needs nothing installed."}
         </Notice>
       )}
       {walletAddress ? (
@@ -164,9 +196,7 @@ function Payment({ order, sentHash, onSent }: { order: Checkout; sentHash?: stri
             </span>
             <button
               onClick={() => {
-                pay.reset();
-                addUsdc.reset();
-                mistake.reset();
+                clearErrors();
                 setWalletAddress(null);
               }}
               disabled={busy}
@@ -203,16 +233,26 @@ function Payment({ order, sentHash, onSent }: { order: Checkout; sentHash?: stri
         </>
       ) : (
         <div className="space-y-3">
-          <Button className="h-12 w-full text-base" busy={connect.isPending} disabled={busy} onClick={() => connect.mutate()}>
-            {!connect.isPending && <Wallet className="size-5" aria-hidden />} Connect wallet
-          </Button>
-          <Button variant="secondary" className="h-12 w-full text-base" busy={demo.isPending} disabled={busy} onClick={() => demo.mutate()}>
-            {demo.isPending ? "Creating and funding a demo wallet" : "Use a demo wallet"}
-          </Button>
+          {isDemoOrder ? (
+            <>
+              {demoButton}
+              {connectButton}
+            </>
+          ) : (
+            <>
+              {connectButton}
+              {demoButton}
+            </>
+          )}
           <p className="text-sm text-muted">
             The demo wallet needs no extension. It is a throwaway Testnet key kept in this browser, filled with free test money.
           </p>
         </div>
+      )}
+      {walletAddress && !isDemo && isDemoOrder && (
+        <p className="text-sm text-muted">
+          You are using your own wallet. To try the mistakes in the demo, choose Change, then Use a demo wallet.
+        </p>
       )}
       {walletAddress && isDemo && (
         <div className="rounded-md border border-dashed border-line p-4 text-sm">

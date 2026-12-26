@@ -47,10 +47,15 @@ async function currentDemo(): Promise<DemoOrders | null> {
   return merchant?.id === saved.merchantId ? saved : null;
 }
 
+/** Whether this order belongs to the demo running in this browser. */
+export function useIsDemoOrder(orderId: string): boolean {
+  const { data: demo } = useQuery({ queryKey: ["demo"], queryFn: currentDemo });
+  return demo?.good === orderId || demo?.mistake === orderId;
+}
+
 /** Leads back to the guide from the pages of a demo order. Shows nothing for any other order. */
 export function DemoLink({ orderId }: { orderId: string }) {
-  const { data: demo } = useQuery({ queryKey: ["demo"], queryFn: currentDemo });
-  if (demo?.good !== orderId && demo?.mistake !== orderId) return null;
+  if (!useIsDemoOrder(orderId)) return null;
   return (
     <Link href="/demo" className="mb-5 flex items-center justify-between rounded-md bg-brand-soft px-4 py-3 text-sm font-medium text-brand-dark">
       Part of your demo <span className="underline">Back to the guide</span>
