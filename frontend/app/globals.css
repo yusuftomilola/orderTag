@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: #f4f6f4;
+  --color-surface: #ffffff;
+  --color-line: #dce2dd;
+  --color-ink: #13211b;
+  --color-muted: #586860;
+  --color-brand: #0b5d46;
+  --color-brand-dark: #084835;
+  --color-brand-soft: #e2f0ea;
+  --color-warn: #8a4b00;
+  --color-warn-soft: #fdf0dc;
+  --color-danger: #a3221b;
+  --color-danger-soft: #fbe9e7;
+  --color-idle-soft: #e9edea;
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+@layer base {
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+  dialog::backdrop {
+    background: rgb(19 33 27 / 0.45);
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+  }
+}

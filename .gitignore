@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.next/
+target/
+.tools/
+.stellar/
+.env
+.env.*
+!.env.example
+*.log
+coverage/
+.pgdata/
+contracts/vault/test_snapshots/

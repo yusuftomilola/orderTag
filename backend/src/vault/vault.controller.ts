@@ -1,0 +1,161 @@
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  Get,
+  HttpCode,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { StrKey } from '@stellar/stellar-sdk';
+import { Repository } from 'typeorm';
+import { z } from 'zod';
+import { AuthGuard, CurrentMerchant } from '../auth/auth.guard';
+import { fromAtomic, toAtomic } from '../common/amount';
+import { config } from '../common/config';
+import { isUniqueViolation } from '../common/db-errors';
+import { signedSchema } from '../common/schemas';
+import { ZodPipe } from '../common/zod.pipe';
+import { Merchant, Withdrawal } from '../database/entities';
+import { ReconcilerService } from '../payments/reconciler.service';
+import { StellarService } from '../stellar/stellar.service';
+
+const isAccount = (v: string) => StrKey.isValidEd25519PublicKey(v);
+const deploySchema = z.object({ wallet: z.string().refine(isAccount, 'Connect a valid Stellar account') });
+const withdrawSchema = z.object({
+  to: z.string().trim().refine(isAccount, 'Enter a valid G... address'),
+  amount: z.string(),
+});
+const submitWithdrawSchema = withdrawSchema.merge(signedSchema);
+
+@Controller('vault')
+@UseGuards(AuthGuard)
+export class VaultController {
+  constructor(
+    @InjectRepository(Merchant) private readonly merchants: Repository<Merchant>,
+    @InjectRepository(Withdrawal) private readonly withdrawals: Repository<Withdrawal>,
+    private readonly stellar: StellarService,
+    private readonly reconciler: ReconcilerService,
+  ) {}
+
+  @Get()
+  async view(@CurrentMerchant() merchant: Merchant) {
+    const vault = merchant.vaultContractAddress;
+    const [balance, withdrawals] = await Promise.all([
+      vault ? this.stellar.usdcBalance(vault) : null,
+      this.withdrawals.find({ where: { merchantId: merchant.id }, order: { ledgerClosedAt: 'DESC' }, take: 50 }),
+    ]);
+    return {
+      address: vault,
+      walletAddress: merchant.walletAddress,
+      network: merchant.network,
+      assetCode: config.assetCode,
+      assetContractAddress: merchant.assetContractAddress,
+      balance: balance === null ? null : fromAtomic(balance, config.assetDecimals),
+      withdrawals: withdrawals.map((w) => ({
+        id: w.id,
+        transactionHash: w.transactionHash,
+        destinationAddress: w.destinationAddress,
+        amount: fromAtomic(w.amountAtomic, config.assetDecimals),
+        ledgerClosedAt: w.ledgerClosedAt,
+      })),
+    };
+  }
+
+  @Post('deploy/prepare')
+  @HttpCode(200)
+  async prepareDeploy(
+    @CurrentMerchant() merchant: Merchant,
+    @Body(new ZodPipe(deploySchema)) { wallet }: z.infer<typeof deploySchema>,
+  ) {
+    this.assertNoVault(merchant);
+    return { xdr: await this.stellar.prepare(wallet, this.stellar.deployVault(wallet, merchant.id)) };
+  }
+
+  /**
+   * The signed operation must match our contract hash and constructor arguments,
+   * so a successful result is a genuine vault owned by the signing wallet.
+   */
+  @Post('deploy/submit')
+  @HttpCode(200)
+  async submitDeploy(
+    @CurrentMerchant() merchant: Merchant,
+    @Body(new ZodPipe(signedSchema)) { signedXdr }: z.infer<typeof signedSchema>,
+  ) {
+    this.assertNoVault(merchant);
+    let wallet = '';
+    const result = await this.stellar.submit(signedXdr, (source) => {
+      wallet = source;
+      return this.stellar.deployVault(source, merchant.id);
+    });
+    if (result.status === 'SUCCESS' && result.returnValue) {
+      try {
+        await this.merchants.update(merchant.id, {
+          walletAddress: wallet,
+          vaultContractAddress: this.stellar.addressFrom(result.returnValue),
+        });
+      } catch (e) {
+        if (isUniqueViolation(e)) throw new ConflictException('This vault is already registered');
+        throw e;
+      }
+    }
+    return { hash: result.hash, status: result.status };
+  }
+
+  @Post('withdraw/prepare')
+  @HttpCode(200)
+  async prepareWithdraw(
+    @CurrentMerchant() merchant: Merchant,
+    @Body(new ZodPipe(withdrawSchema)) body: z.infer<typeof withdrawSchema>,
+  ) {
+    const { vault, wallet } = this.requireVault(merchant);
+    const amount = this.amount(body.amount);
+    const [available, destination] = await Promise.all([
+      this.stellar.usdcBalance(vault),
+      this.stellar.usdcBalance(body.to),
+    ]);
+    if (destination === null) throw new BadRequestException('The destination account has no USDC trustline');
+    if (available === null || amount > available) {
+      throw new BadRequestException('The amount is more than the vault balance');
+    }
+    return { xdr: await this.stellar.prepare(wallet, this.stellar.withdraw(vault, body.to, amount)) };
+  }
+
+  @Post('withdraw/submit')
+  @HttpCode(200)
+  async submitWithdraw(
+    @CurrentMerchant() merchant: Merchant,
+    @Body(new ZodPipe(submitWithdrawSchema)) body: z.infer<typeof submitWithdrawSchema>,
+  ) {
+    const { vault } = this.requireVault(merchant);
+    const result = await this.stellar.submit(body.signedXdr, () =>
+      this.stellar.withdraw(vault, body.to, this.amount(body.amount)),
+    );
+    if (result.ledger) await this.reconciler.tryProcessLedger(result.ledger);
+    return { hash: result.hash, status: result.status };
+  }
+
+  private amount(value: string): bigint {
+    let amount: bigint;
+    try {
+      amount = toAtomic(value, config.assetDecimals);
+    } catch (e) {
+      throw new BadRequestException((e as Error).message);
+    }
+    if (amount <= 0n) throw new BadRequestException('Amount must be greater than zero');
+    return amount;
+  }
+
+  private assertNoVault(merchant: Merchant) {
+    if (merchant.vaultContractAddress) throw new ConflictException('Your vault is already set up');
+  }
+
+  private requireVault(merchant: Merchant): { vault: string; wallet: string } {
+    if (!merchant.vaultContractAddress || !merchant.walletAddress) {
+      throw new BadRequestException('Set up your vault first');
+    }
+    return { vault: merchant.vaultContractAddress, wallet: merchant.walletAddress };
+  }
+}
