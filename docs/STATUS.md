@@ -26,7 +26,7 @@ Last updated: 26 December 2026
 
 ## To do
 
-1. [ ] Register for Stellar Hacks: Full Orbit and submit before 29 December 2026, 21:00 (UTC+1)
+1. [x] Submitted to Stellar Hacks: Full Orbit on 26 December 2026. The repository is judged as it stands at the deadline, 29 December, 21:00 (UTC+1)
 2. [ ] Set a spending limit in Railway
 
 ## Later
