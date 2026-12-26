@@ -12,6 +12,10 @@ export function formatAmount(value: string) {
   return fraction ? `${grouped}.${fraction}` : grouped;
 }
 
+/** Names an amount received, including tokens OrderTag does not recognise. */
+export const describeAmount = (value: string, asset: string | null) =>
+  asset ? `${formatAmount(value)} ${asset}` : `${formatAmount(value)} units of an unknown token`;
+
 const dateTime = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
 export const formatDate = (value: string) => dateTime.format(new Date(value));
 

@@ -1,17 +1,15 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { rpc, xdr, Address } from '@stellar/stellar-sdk';
+import type { rpc } from '@stellar/stellar-sdk';
 import { DataSource, IsNull, Not } from 'typeorm';
 import { config } from '../common/config';
 import { Merchant, Order, Payment, SyncState, Withdrawal } from '../database/entities';
 import { TransferEvent, WithdrawEvent, decodeEvent } from '../stellar/events';
 import { StellarService } from '../stellar/stellar.service';
 import { classify } from './classify';
+import { vaultEvents } from './vault-events';
 
-const PAGE_SIZE = 100;
 const LEDGERS_PER_SCAN = 2000;
-const VAULTS_PER_REQUEST = 5;
-const symbol = (name: string) => xdr.ScVal.scvSymbol(name).toXdr('base64');
 
 /**
  * Turns on-chain events into payments. This is the only code that can mark an
@@ -91,31 +89,8 @@ export class ReconcilerService implements OnApplicationBootstrap, OnApplicationS
   async processLedgers(start: number, end: number): Promise<void> {
     const merchants = await this.db.getRepository(Merchant).findBy({ vaultContractAddress: Not(IsNull()) });
     const vaults = new Map(merchants.map((m) => [m.vaultContractAddress!, m]));
-    const addresses = [...vaults.keys()];
-
-    for (let i = 0; i < addresses.length; i += VAULTS_PER_REQUEST) {
-      const group = addresses.slice(i, i + VAULTS_PER_REQUEST);
-      const filters: rpc.Api.EventFilter[] = [
-        // Deliberately not limited to USDC, so payments in the wrong asset are noticed.
-        {
-          type: 'contract',
-          topics: group.map((v) => [symbol('transfer'), '*', new Address(v).toScVal().toXdr('base64'), '**']),
-        },
-        { type: 'contract', contractIds: group, topics: [[symbol('withdraw'), '*']] },
-      ];
-      let page = await this.stellar.server.getEvents({
-        startLedger: start,
-        endLedger: end + 1,
-        filters,
-        limit: PAGE_SIZE,
-      });
-      for (;;) {
-        // RPC is load balanced. A node that is behind would silently omit the newest events.
-        if (page.latestLedger < end) throw new Error(`RPC node is at ledger ${page.latestLedger}, need ${end}`);
-        for (const event of page.events) await this.handle(event, vaults);
-        if (page.events.length < PAGE_SIZE) break;
-        page = await this.stellar.server.getEvents({ cursor: page.cursor, filters, limit: PAGE_SIZE });
-      }
+    for await (const event of vaultEvents(this.stellar.server, [...vaults.keys()], start, end)) {
+      await this.handle(event, vaults);
     }
   }
 

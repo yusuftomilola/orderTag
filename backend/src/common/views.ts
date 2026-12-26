@@ -19,22 +19,37 @@ export const orderView = (o: Order) => ({
   checkoutUrl: `${config.webUrl}/pay/${o.id}`,
 });
 
+/** Names the asset and amount received. Only assets whose identity is certain get a code. */
+export const receivedView = (p: Payment) => {
+  const code =
+    p.assetContractAddress === config.assetContract
+      ? config.assetCode
+      : p.assetContractAddress === config.xlmContract
+        ? 'XLM'
+        : null;
+  return {
+    assetCode: code,
+    // USDC and XLM both use 7 decimals. Other tokens may not, so give their raw units.
+    amount: code ? fromAtomic(p.amountAtomic, config.assetDecimals) : p.amountAtomic,
+  };
+};
+
 export const paymentView = (p: Payment) => {
-  const known = p.assetContractAddress === config.assetContract;
   return {
     id: p.id,
     outcome: p.outcome,
     orderId: p.orderId,
     orderReference: p.order?.orderReference ?? null,
+    expected: p.order
+      ? { amount: fromAtomic(p.order.amountAtomic, p.order.assetDecimals), assetCode: p.order.assetCode }
+      : null,
     transactionHash: p.transactionHash,
     eventIndex: p.eventIndex,
     senderAddress: p.senderAddress,
     destinationContractAddress: p.destinationContractAddress,
     muxedId: p.muxedId,
     assetContractAddress: p.assetContractAddress,
-    assetCode: known ? config.assetCode : null,
-    // Other tokens may use a different precision, so give their raw units.
-    amount: known ? fromAtomic(p.amountAtomic, config.assetDecimals) : p.amountAtomic,
+    ...receivedView(p),
     ledgerSequence: p.ledgerSequence,
     ledgerClosedAt: p.ledgerClosedAt,
     verifiedAt: p.verifiedAt,

@@ -18,7 +18,7 @@ import { config } from '../common/config';
 import { isUniqueViolation } from '../common/db-errors';
 import { signedSchema } from '../common/schemas';
 import { ZodPipe } from '../common/zod.pipe';
-import { Merchant, Withdrawal } from '../database/entities';
+import { Merchant, Payment, Withdrawal } from '../database/entities';
 import { ReconcilerService } from '../payments/reconciler.service';
 import { StellarService } from '../stellar/stellar.service';
 
@@ -28,6 +28,12 @@ const withdrawSchema = z.object({
   to: z.string().trim().refine(isAccount, 'Enter a valid G... address'),
   amount: z.string(),
 });
+const recoverSchema = z.object({
+  token: z.string().refine((v) => StrKey.isValidContract(v), 'Unknown token'),
+  // Smallest units, exactly as listed by GET /vault.
+  amountAtomic: z.string().regex(/^[1-9]\d{0,37}$/, 'Invalid amount'),
+});
+const submitRecoverSchema = recoverSchema.merge(signedSchema);
 const submitWithdrawSchema = withdrawSchema.merge(signedSchema);
 
 @Controller('vault')
@@ -35,6 +41,7 @@ const submitWithdrawSchema = withdrawSchema.merge(signedSchema);
 export class VaultController {
   constructor(
     @InjectRepository(Merchant) private readonly merchants: Repository<Merchant>,
+    @InjectRepository(Payment) private readonly payments: Repository<Payment>,
     @InjectRepository(Withdrawal) private readonly withdrawals: Repository<Withdrawal>,
     private readonly stellar: StellarService,
     private readonly reconciler: ReconcilerService,
@@ -135,6 +142,65 @@ export class VaultController {
     );
     if (result.ledger) await this.reconciler.tryProcessLedger(result.ledger);
     return { hash: result.hash, status: result.status };
+  }
+
+  /** Lists tokens other than USDC that customers sent to the vault by mistake. */
+  @Get('other-tokens')
+  async otherTokens(@CurrentMerchant() merchant: Merchant) {
+    const { vault } = this.requireVault(merchant);
+    const rows = await this.payments
+      .createQueryBuilder('p')
+      .select('p.assetContractAddress', 'token')
+      .where('p.merchantId = :id AND p.outcome = :outcome', { id: merchant.id, outcome: 'WRONG_ASSET' })
+      .groupBy('p.assetContractAddress')
+      .orderBy('max(p.ledgerClosedAt)', 'DESC')
+      .limit(10)
+      .getRawMany<{ token: string }>();
+    // Anyone can make a token, so one that misbehaves is skipped.
+    const balances = await Promise.all(
+      rows.map(async ({ token }) => ({
+        token,
+        balance: await this.stellar.tokenBalance(token, vault).catch(() => 0n),
+      })),
+    );
+    const held = balances.filter((b) => b.balance > 0n);
+    return {
+      canRecover: held.length > 0 && (await this.stellar.canRecover(vault)),
+      tokens: held.map(({ token, balance }) => {
+        const isXlm = token === config.xlmContract;
+        return {
+          token,
+          code: isXlm ? 'XLM' : null,
+          amount: isXlm ? fromAtomic(balance, config.assetDecimals) : balance.toString(),
+          amountAtomic: balance.toString(),
+        };
+      }),
+    };
+  }
+
+  /** Sends a mistaken token to the authorized wallet, from where it can be refunded. */
+  @Post('recover/prepare')
+  @HttpCode(200)
+  async prepareRecover(
+    @CurrentMerchant() merchant: Merchant,
+    @Body(new ZodPipe(recoverSchema)) body: z.infer<typeof recoverSchema>,
+  ) {
+    const { vault, wallet } = this.requireVault(merchant);
+    const operation = this.stellar.recover(vault, body.token, wallet, BigInt(body.amountAtomic));
+    return { xdr: await this.stellar.prepare(wallet, operation) };
+  }
+
+  @Post('recover/submit')
+  @HttpCode(200)
+  async submitRecover(
+    @CurrentMerchant() merchant: Merchant,
+    @Body(new ZodPipe(submitRecoverSchema)) body: z.infer<typeof submitRecoverSchema>,
+  ) {
+    const { vault, wallet } = this.requireVault(merchant);
+    const { hash, status } = await this.stellar.submit(body.signedXdr, () =>
+      this.stellar.recover(vault, body.token, wallet, BigInt(body.amountAtomic)),
+    );
+    return { hash, status };
   }
 
   private amount(value: string): bigint {

@@ -26,10 +26,21 @@ enum DataKey {
 pub enum VaultError {
     InvalidAmount = 1,
     InsufficientBalance = 2,
+    UseWithdraw = 3,
 }
 
 #[contractevent]
 pub struct Withdraw {
+    #[topic]
+    pub to: Address,
+    pub amount: i128,
+}
+
+/// Emitted when a token other than the vault's asset is taken out.
+#[contractevent]
+pub struct Recover {
+    #[topic]
+    pub token: Address,
     #[topic]
     pub to: Address,
     pub amount: i128,
@@ -48,24 +59,27 @@ impl Vault {
         env.storage().instance().set(&DataKey::Asset, &asset);
     }
 
-    /// Moves funds out of the vault. Only the owner can authorize this.
+    /// Moves the vault's asset out. Only the owner can authorize this.
     pub fn withdraw(env: Env, to: MuxedAddress, amount: i128) {
-        Self::owner(env.clone()).require_auth();
-        env.storage()
-            .instance()
-            .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
-
-        if amount <= 0 {
-            panic_with_error!(&env, VaultError::InvalidAmount);
-        }
-        if amount > Self::balance(env.clone()) {
-            panic_with_error!(&env, VaultError::InsufficientBalance);
-        }
-
         let asset = Self::asset(env.clone());
-        TokenClient::new(&env, &asset).transfer(&env.current_contract_address(), &to, &amount);
-
+        Self::send(&env, &asset, &to, amount);
         Withdraw {
+            to: to.address(),
+            amount,
+        }
+        .publish(&env);
+    }
+
+    /// Moves out any other token, such as one a customer sent by mistake. Only
+    /// the owner can authorize this.
+    pub fn recover(env: Env, token: Address, to: MuxedAddress, amount: i128) {
+        // Keeps every movement of the vault's asset visible as a `Withdraw`.
+        if token == Self::asset(env.clone()) {
+            panic_with_error!(&env, VaultError::UseWithdraw);
+        }
+        Self::send(&env, &token, &to, amount);
+        Recover {
+            token,
             to: to.address(),
             amount,
         }
@@ -83,6 +97,25 @@ impl Vault {
 
     pub fn asset(env: Env) -> Address {
         env.storage().instance().get(&DataKey::Asset).unwrap()
+    }
+}
+
+impl Vault {
+    fn send(env: &Env, token: &Address, to: &MuxedAddress, amount: i128) {
+        Self::owner(env.clone()).require_auth();
+        env.storage()
+            .instance()
+            .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
+
+        let client = TokenClient::new(env, token);
+        let vault = env.current_contract_address();
+        if amount <= 0 {
+            panic_with_error!(env, VaultError::InvalidAmount);
+        }
+        if amount > client.balance(&vault) {
+            panic_with_error!(env, VaultError::InsufficientBalance);
+        }
+        client.transfer(&vault, to, &amount);
     }
 }
 

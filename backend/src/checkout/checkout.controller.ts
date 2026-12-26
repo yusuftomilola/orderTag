@@ -15,6 +15,7 @@ import { StrKey } from '@stellar/stellar-sdk';
 import { Repository } from 'typeorm';
 import { z } from 'zod';
 import { fromAtomic } from '../common/amount';
+import { receivedView } from '../common/views';
 import { ZodPipe } from '../common/zod.pipe';
 import { signedSchema } from '../common/schemas';
 import { Order, Payment } from '../database/entities';
@@ -63,6 +64,7 @@ export class CheckoutController {
         transactionHash: payment.transactionHash,
         senderAddress: payment.senderAddress,
         ledgerSequence: payment.ledgerSequence,
+        ...receivedView(payment),
       },
     };
   }

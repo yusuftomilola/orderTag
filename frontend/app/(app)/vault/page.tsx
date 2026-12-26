@@ -7,8 +7,8 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { Amount, Button, Card, ConfirmDialog, CopyButton, Details, Empty, Field, LoadError, Loading, Notice, PageHeader, TxLink } from "@/components/ui";
-import { type Vault, api } from "@/lib/api";
-import { explorerContract, formatAmount, formatDate, shorten } from "@/lib/format";
+import { type OtherTokens, type Vault, api } from "@/lib/api";
+import { describeAmount, explorerContract, formatAmount, formatDate, shorten } from "@/lib/format";
 import { toast } from "@/lib/store";
 import { WALLET_INSTALL_URL, WalletMissingError, connectWallet, signAndSubmit } from "@/lib/wallet";
 
@@ -73,6 +73,51 @@ function VaultSetup() {
         <Button busy={deploy.isPending} onClick={() => deploy.mutate()}>
           {deploy.isPending ? "Waiting for wallet and network" : "Connect wallet and deploy"}
         </Button>
+      </div>
+    </Card>
+  );
+}
+
+/** Tokens other than USDC that customers sent by mistake. Hidden when there are none. */
+function MistakenTokens({ owner }: { owner: string }) {
+  const queryClient = useQueryClient();
+  const { data } = useQuery({ queryKey: ["vault", "other-tokens"], queryFn: () => api<OtherTokens>("/vault/other-tokens"), refetchInterval: 30_000 });
+  const recover = useMutation({
+    mutationFn: async ({ token, amountAtomic }: OtherTokens["tokens"][number]) => {
+      const wallet = await connectWallet();
+      if (wallet !== owner) throw new Error(`Switch your wallet to the authorized account, ${shorten(owner, 4)}.`);
+      return signAndSubmit("/vault/recover", wallet, { token, amountAtomic });
+    },
+    onSuccess: (result) => {
+      toast(result.status === "SUCCESS" ? "Sent to your wallet" : "Sent. This list updates once Stellar confirms it.");
+      return queryClient.invalidateQueries({ queryKey: ["vault"] });
+    },
+  });
+  if (!data?.tokens.length) return null;
+  return (
+    <Card title="Other tokens received">
+      <div className="space-y-4 p-5 text-sm">
+        <p className="text-muted">
+          {data.canRecover
+            ? "Customers sent these by mistake. Move them to your authorized wallet, then refund the sender from there."
+            : "Customers sent these by mistake. This vault was deployed from an earlier version that can only release USDC, so they cannot be moved."}
+        </p>
+        {recover.error && <WalletError error={recover.error} />}
+        <ul className="divide-y divide-line">
+          {data.tokens.map((t) => (
+            <li key={t.token} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <span>
+                <span className="font-medium">{describeAmount(t.amount, t.code)}</span>{" "}
+                {!t.code && <span className="font-mono text-[13px] break-all text-muted">{t.token}</span>}
+              </span>
+              {data.canRecover && (
+                <Button variant="secondary" busy={recover.isPending && recover.variables.token === t.token} disabled={recover.isPending} onClick={() => recover.mutate(t)}>
+                  Move to my wallet
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
       </div>
     </Card>
   );
@@ -149,6 +194,7 @@ function VaultDetails({ vault, address, owner }: { vault: Vault; address: string
           </form>
         </Card>
       </div>
+      <MistakenTokens owner={owner} />
       <Card title="Withdrawal history">
         {vault.withdrawals.length === 0 ? (
           <Empty title="No withdrawals yet" />

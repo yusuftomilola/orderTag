@@ -8,7 +8,7 @@ import { ResolveButton } from "@/components/payments-table";
 import { QrCode } from "@/components/qr-code";
 import { Amount, Card, CopyButton, Details, Empty, LoadError, Loading, Notice, OutcomeBadge, PageHeader, PaymentAddress, StatusBadge, TxLink } from "@/components/ui";
 import { type Order, type Payment, api } from "@/lib/api";
-import { formatDate, outcomeText, shorten } from "@/lib/format";
+import { describeAmount, formatDate, outcomeText, shorten } from "@/lib/format";
 import { buttonClass } from "@/lib/styles";
 
 export default function OrderPage() {
@@ -47,6 +47,11 @@ export default function OrderPage() {
                       <OutcomeBadge payment={p} />
                       <Amount value={p.amount} asset={p.assetCode} className="font-semibold" />
                     </div>
+                    {p.expected && (p.outcome === "WRONG_ASSET" || p.outcome === "WRONG_AMOUNT") && (
+                      <p className="font-medium">
+                        Received {describeAmount(p.amount, p.assetCode)}, expected {describeAmount(p.expected.amount, p.expected.assetCode)}
+                      </p>
+                    )}
                     <p className="text-muted">{outcomeText[p.outcome].detail}</p>
                     <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted">
                       <TxLink hash={p.transactionHash} />

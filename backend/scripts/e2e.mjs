@@ -136,6 +136,9 @@ try {
   const wrongHash = await payDirect(wrong, 10_000_000n, Asset.native().contractId(passphrase));
   const wrongSeen = await orderWhen(wrong.id, (o) => o.status === 'EXCEPTION', 'wrong asset exception');
   assert.equal(wrongSeen.payments[0].outcome, 'WRONG_ASSET');
+  assert.equal(wrongSeen.payments[0].assetCode, 'XLM');
+  assert.equal(wrongSeen.payments[0].amount, '1.00');
+  assert.deepEqual(wrongSeen.payments[0].expected, { amount: '1.00', assetCode: 'USDC' });
   pass('wrong asset (XLM) is an exception', wrongHash);
 
   const late = await createOrder('0.5');
@@ -180,12 +183,34 @@ try {
   assert.equal(Number(history.balance).toFixed(7), (balance - 1.5).toFixed(7));
   pass('owner withdrew 1.50 USDC', withdrawn.hash);
 
+  const misplaced = await merchant('GET', '/vault/other-tokens');
+  assert.deepEqual([misplaced.canRecover, misplaced.tokens.length, misplaced.tokens[0].code, misplaced.tokens[0].amount], [true, 1, 'XLM', '1.00']);
+  const rescue = { token: misplaced.tokens[0].token, amountAtomic: misplaced.tokens[0].amountAtomic };
+  const rescueTx = await merchant('POST', '/vault/recover/prepare', rescue);
+  const rescued = await merchant('POST', '/vault/recover/submit', { ...rescue, signedXdr: sign(rescueTx.xdr, owner) });
+  await until('empty list', async () => (await merchant('GET', '/vault/other-tokens')).tokens.length === 0);
+  pass('owner recovered XLM sent by mistake', rescued.hash);
+
+  const fresh = await account(`fresh-${run}`);
+  const address = fresh.publicKey();
+  assert.equal((await visitor('POST', '/wallet/balance', { address })).usdc, null);
+  const trust = await visitor('POST', '/wallet/trustline/prepare', { address });
+  await visitor('POST', '/wallet/trustline/submit', { signedXdr: trust.xdr }, 400);
+  await visitor('POST', '/wallet/trustline/submit', { signedXdr: signedXdr }, 400);
+  const trusted = await visitor('POST', '/wallet/trustline/submit', { signedXdr: sign(trust.xdr, fresh) });
+  await until('trustline', async () => (await visitor('POST', '/wallet/balance', { address })).usdc === '0.00');
+  pass('a new wallet can add USDC', trusted.hash);
+
   const { Operation, Address, nativeToScVal } = await import('@stellar/stellar-sdk');
   await assert.rejects(invoke(stranger, Operation.invokeContractFunction({
     contract: vault.address, function: 'withdraw',
     args: [new Address(stranger.publicKey()).toScVal(), nativeToScVal(1n, { type: 'i128' })],
   })));
-  pass('another wallet cannot withdraw');
+  await assert.rejects(invoke(stranger, Operation.invokeContractFunction({
+    contract: vault.address, function: 'recover',
+    args: [new Address(rescue.token).toScVal(), new Address(stranger.publicKey()).toScVal(), nativeToScVal(1n, { type: 'i128' })],
+  })));
+  pass('another wallet cannot withdraw or recover');
 
   const summary = await merchant('GET', '/dashboard');
   assert.equal(summary.paidOrders, 3);

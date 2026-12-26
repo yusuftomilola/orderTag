@@ -39,8 +39,10 @@ export interface Payment {
   destinationContractAddress: string;
   muxedId: string | null;
   assetContractAddress: string;
+  /** Null for tokens OrderTag does not recognise. `amount` is then in the token's smallest units. */
   assetCode: string | null;
   amount: string;
+  expected: { amount: string; assetCode: string } | null;
   ledgerSequence: number;
   ledgerClosedAt: string;
   verifiedAt: string;
@@ -76,6 +78,11 @@ export interface Vault {
   withdrawals: { id: string; transactionHash: string; destinationAddress: string; amount: string; ledgerClosedAt: string }[];
 }
 
+export interface OtherTokens {
+  canRecover: boolean;
+  tokens: { token: string; code: string | null; amount: string; amountAtomic: string }[];
+}
+
 export interface Checkout {
   id: string;
   merchantName: string;
@@ -89,7 +96,14 @@ export interface Checkout {
   status: OrderStatus;
   expiresAt: string | null;
   paidAt: string | null;
-  payment: { outcome: PaymentOutcome; transactionHash: string; senderAddress: string; ledgerSequence: number } | null;
+  payment: {
+    outcome: PaymentOutcome;
+    transactionHash: string;
+    senderAddress: string;
+    ledgerSequence: number;
+    assetCode: string | null;
+    amount: string;
+  } | null;
 }
 
 export class ApiError extends Error {

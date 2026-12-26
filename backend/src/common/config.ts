@@ -40,4 +40,5 @@ export const config = {
   assetCode: 'USDC',
   assetDecimals: 7,
   assetContract: usdc.contractId(Networks.TESTNET),
+  xlmContract: Asset.native().contractId(Networks.TESTNET),
 };

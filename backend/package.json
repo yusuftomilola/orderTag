@@ -18,7 +18,8 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:testnet": "node scripts/e2e.mjs",
-    "proof": "node scripts/proof.mjs"
+    "proof": "node scripts/proof.mjs",
+    "audit:payments": "node dist/audit.js"
   },
   "dependencies": {
     "@nestjs/common": "^11.2.15",

@@ -1,11 +1,11 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleCheck, LoaderCircle, Printer, Wallet } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { ApiError, type Checkout, api } from "@/lib/api";
-import { explorerTx, formatAmount, formatDate, outcomeText, shorten } from "@/lib/format";
+import { describeAmount, explorerTx, formatAmount, formatDate, outcomeText, shorten } from "@/lib/format";
 import { useUi } from "@/lib/store";
 import { WALLET_INSTALL_URL, WALLET_MIN_VERSION, WalletMissingError, connectWallet, signAndSubmit } from "@/lib/wallet";
 import { Logo } from "./logo";
@@ -55,6 +55,20 @@ export function CheckoutView() {
 function Payment({ order, sentHash, onSent }: { order: Checkout; sentHash?: string; onSent: (hash?: string) => void }) {
   const { walletAddress, setWalletAddress } = useUi();
   const [step, setStep] = useState<"approve" | "submit">("approve");
+  const queryClient = useQueryClient();
+  const balance = useQuery({
+    queryKey: ["wallet-balance", walletAddress],
+    queryFn: () => api<{ usdc: string | null }>("/wallet/balance", { body: { address: walletAddress } }),
+    enabled: Boolean(walletAddress),
+    refetchInterval: 10_000,
+  });
+  const addUsdc = useMutation({
+    mutationFn: async (address: string) => {
+      const result = await signAndSubmit("/wallet/trustline", address, { address });
+      if (result.status === "PENDING") throw new Error("Stellar is taking longer than usual. Wait a minute, then reload this page.");
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["wallet-balance"] }),
+  });
   const connect = useMutation({ mutationFn: connectWallet, onSuccess: setWalletAddress });
   const pay = useMutation({
     mutationFn: async (address: string) => {
@@ -81,12 +95,21 @@ function Payment({ order, sentHash, onSent }: { order: Checkout; sentHash?: stri
     return <Empty title="This payment link has expired">Ask {order.merchantName} for a new one. Do not send a payment to this order.</Empty>;
   }
 
-  const error = connect.error ?? pay.error;
+  const error = connect.error ?? addUsdc.error ?? pay.error;
+  // If the balance cannot be read, payment stays available: the server checks it again anyway.
+  const usdc = balance.data?.usdc;
+  const needsUsdc = usdc === null;
+  const short = typeof usdc === "string" && Number(usdc) < Number(order.amount);
   return (
     <div className="space-y-5 px-6 py-6">
       {rejected && (
         <Notice>
           <p className="font-semibold">{outcomeText[rejected.outcome].label}: this order is not paid</p>
+          {(rejected.outcome === "WRONG_ASSET" || rejected.outcome === "WRONG_AMOUNT") && (
+            <p className="mt-1">
+              Received {describeAmount(rejected.amount, rejected.assetCode)}, expected {describeAmount(order.amount, order.assetCode)}.
+            </p>
+          )}
           <p className="mt-1">
             {outcomeText[rejected.outcome].detail} Contact {order.merchantName} about{" "}
             <a href={explorerTx(rejected.transactionHash)} target="_blank" rel="noreferrer" className="font-medium underline">
@@ -115,21 +138,40 @@ function Payment({ order, sentHash, onSent }: { order: Checkout; sentHash?: stri
             <button
               onClick={() => {
                 pay.reset();
+                addUsdc.reset();
                 connect.mutate();
               }}
-              disabled={pay.isPending || connect.isPending}
+              disabled={pay.isPending || addUsdc.isPending || connect.isPending}
               className="font-medium text-brand hover:underline disabled:opacity-55"
             >
               Change
             </button>
           </div>
-          <Button className="h-12 w-full text-base" busy={pay.isPending} onClick={() => pay.mutate(walletAddress)}>
-            {!pay.isPending
-              ? `Pay ${formatAmount(order.amount)} ${order.assetCode}`
-              : step === "approve"
-                ? "Approve in your wallet"
-                : "Sending to Stellar"}
-          </Button>
+          {short && (
+            <Notice>
+              This wallet has {formatAmount(usdc)} USDC, which is less than the amount due. Get free Testnet USDC from the{" "}
+              <a href="https://faucet.circle.com" target="_blank" rel="noreferrer" className="font-medium underline">
+                Circle faucet
+              </a>
+              , choosing Stellar Testnet. Your balance updates here by itself.
+            </Notice>
+          )}
+          {needsUsdc ? (
+            <>
+              <p className="text-sm">This wallet is not set up to hold Testnet USDC yet. Add it first. This does not send a payment.</p>
+              <Button className="h-12 w-full text-base" busy={addUsdc.isPending} onClick={() => addUsdc.mutate(walletAddress)}>
+                {addUsdc.isPending ? "Approve in your wallet" : "Add USDC to wallet"}
+              </Button>
+            </>
+          ) : (
+            <Button className="h-12 w-full text-base" busy={pay.isPending} disabled={short} onClick={() => pay.mutate(walletAddress)}>
+              {!pay.isPending
+                ? `Pay ${formatAmount(order.amount)} ${order.assetCode}`
+                : step === "approve"
+                  ? "Approve in your wallet"
+                  : "Sending to Stellar"}
+            </Button>
+          )}
         </>
       ) : (
         <Button className="h-12 w-full text-base" busy={connect.isPending} onClick={() => connect.mutate()}>
@@ -147,7 +189,8 @@ function Payment({ order, sentHash, onSent }: { order: Checkout; sentHash?: stri
           <CopyButton value={order.paymentAddress} label="Payment address" />
         </div>
         <p className="mt-2 text-muted">
-          This address only works with USDC contract transfers. A regular Stellar payment to it will be refused.
+          For reference only. Use the pay button above rather than sending from your wallet by hand. Any asset other than USDC, or a
+          different amount, will not pay this order.
         </p>
       </details>
     </div>

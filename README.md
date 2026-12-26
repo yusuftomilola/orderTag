@@ -114,6 +114,7 @@ cd backend && node scripts/pay.mjs <order id>
 | --- | --- |
 | `__constructor(owner, asset)` | Deployment, signed by `owner` |
 | `withdraw(to, amount)` | `owner` only |
+| `recover(token, to, amount)` | `owner` only. For tokens other than USDC sent by mistake |
 | `balance()`, `owner()`, `asset()` | Anyone |
 
 You only need these steps if you change the contract, or after a Testnet reset. They need Rust and Stellar CLI 30.0.1 or
@@ -141,6 +142,8 @@ cd backend && npm run proof           # the muxed payment flow on Testnet, witho
 cd backend && npm run build && npm run test:testnet   # the whole API on Testnet
 ```
 
+`npm run audit:payments` (after a build) checks every order in the database against Stellar. It changes nothing.
+
 `test:testnet` uses the database in `.env` and real Testnet USDC, which it buys on the Stellar DEX. Stop the API first.
 It covers wrong amounts, wrong assets, duplicates, late payments, tampered transactions, recovery after downtime,
 rescanning, and unauthorized withdrawals.
@@ -150,7 +153,7 @@ rescanning, and unauthorized withdrawals.
 | Item | Link |
 | --- | --- |
 | Vault from the technical proof | [`CC3SZELF…AUHHU2`](https://stellar.expert/explorer/testnet/contract/CC3SZELFV3CMKEPOCWTSAQ7LXUSYHNGJWULGBKINGP75MHRAROAUHHU2) |
-| Vault code hash | `e96ad71dd8450c04a3325f6f7b4e73bfdfc30a4bf75690b67a5e3e5f68883e09` |
+| Vault code hash | `e7b3932c390068bb0106fffaa85f4bf701d3d2b0fcfcf27f346c552a0485e0ac` |
 | USDC contract | [`CBIELTK6…XQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
 | Payment of 1.25 USDC to a `W...` address | [`cb773b30…58e892`](https://stellar.expert/explorer/testnet/tx/cb773b30ca9a1934bb48b47e79c4bf878291019415f3e402c5036c2e4758e892) |
 | Checkout payment of 25 USDC | [`a69fee39…7f5339`](https://stellar.expert/explorer/testnet/tx/a69fee39fdc5efb0c20b4d27a7317409df8557385fc9910ffe3d2ad8107f5339) |
