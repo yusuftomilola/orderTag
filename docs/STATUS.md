@@ -18,25 +18,13 @@ Last updated: 26 December 2026
 - [x] Checkout adds USDC to a wallet, warns about a low balance, and names what arrived when a payment is refused
 - [x] `npm run audit:payments`: checks every order in the database against Stellar
 - [x] Tested with a real Varial wallet on the live site: vault, payment, withdrawal
+- [x] Demo video recorded (3:35, captions, no voice). Made on a local copy with real Testnet transactions and a test
+      wallet, so it does not show the wallet extension's approval window
 
 ## To do
 
 1. [ ] Set a spending limit in Railway
-2. [ ] Record the demo video
-
-### Demo video outline
-
-About three minutes, using two wallet accounts: one for the merchant and one for the customer.
-
-1. The problem: payments arrive, but which order is each one for?
-2. Create an account and deploy a vault from the merchant wallet.
-3. Create an order. Point out the order-specific end of its `W...` address.
-4. Open the checkout link, connect the customer wallet and pay.
-5. Show the order turning to Paid, then open the transaction on Stellar Expert.
-6. Show a payment that was not accepted, such as a wrong amount.
-7. Withdraw from the vault.
-
-Before recording, fund the customer account with Testnet USDC and deploy a spare vault in case Testnet is slow.
+2. [ ] Review the demo video, then publish it and link it from the README
 
 ## Later
 

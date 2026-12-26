@@ -1,15 +1,47 @@
 # OrderTag
 
-OrderTag gives every order its own Stellar payment address, then verifies each incoming USDC payment and matches it to
-its order.
-
-It uses the muxed contract addresses introduced in Stellar Protocol 30 (CAP-84). A merchant deploys one receiving
-contract, called a vault. Each order gets a random 64-bit identifier, and combining the two gives a unique address
-starting with `W`. The identifier comes back in the payment event, which tells OrderTag what the payment was for.
+OrderTag tells a business which order each Stellar USDC payment is for. Every order gets its own payment address, and
+OrderTag verifies and matches each payment on the blockchain by itself.
 
 **Live site:** https://ordertag-production.up.railway.app
 
 > OrderTag runs on **Stellar Testnet only**. The vault contract has not been audited. Do not use real funds.
+
+## The problem
+
+A business that takes stablecoin payments usually shares one wallet address with everyone. Payments then arrive without
+saying what they are for. If five customers each send 20 USDC for a ticket, the wallet shows five identical payments, and
+someone has to work out who paid for what.
+
+The usual ways around this each have a cost:
+
+| Approach | What goes wrong |
+| --- | --- |
+| Ask customers to add a memo or reference | People forget it or mistype it, and the payment cannot be matched |
+| Ask customers for a screenshot or transaction link | Slow to check by hand, and screenshots can be faked |
+| Match by amount and time | Fails as soon as two orders cost the same |
+| Create a new wallet for every order | Each one must be funded and its key protected, then its money collected |
+
+For the business that means late deliveries, manual bookkeeping, and disputes over payments nobody can place.
+
+## The solution
+
+OrderTag puts the order's identity in the address itself, so the customer has nothing to remember.
+
+- **One address per order, one place for the money.** A merchant deploys a single receiving contract, called a vault.
+  Each order gets a random 64-bit identifier, and combining the two gives a unique address starting with `W`. All
+  payments land in the same vault, with no extra wallets to manage.
+- **Matching is automatic.** The identifier comes back in the payment event on Stellar, which says exactly which order
+  was paid.
+- **Nothing is taken on trust.** An order becomes paid only after OrderTag's server has checked the payment on Stellar
+  itself. A screenshot, or a message from the customer's browser, is never enough.
+- **Mistakes are caught.** Wrong amounts, wrong tokens, late and repeated payments are flagged with the reason.
+- **Merchants keep control.** Only the merchant's own wallet can withdraw. OrderTag never holds a key.
+
+It is for anyone who sells by order or invoice and accepts USDC, such as ticket sellers, online shops and freelancers.
+
+This became possible with the muxed contract addresses introduced in Stellar Protocol 30 (CAP-84), which let one contract
+receive payments under many addresses.
 
 ## How a payment works
 
@@ -33,7 +65,8 @@ All orders share the vault's one balance. Identifiers say what a payment was for
 | Duplicate | The order was already paid |
 | No order | Sent to the vault without a known identifier |
 
-These are recorded for the merchant to review. An order with a wrong payment can still be completed by a correct one.
+These are recorded for the merchant to review, showing what arrived and what was expected. An order with a wrong payment
+can still be completed by a correct one. Tokens other than USDC can be moved out of the vault by its owner, then refunded.
 
 ## Architecture
 
@@ -98,8 +131,10 @@ You need the [Varial](https://chromewebstore.google.com/detail/bcacfldlkkdogcmkk
 1. In Varial, switch to Test Net and fund your account with free XLM.
 2. Create an account in OrderTag, then open **Vault** and choose **Connect wallet and deploy**.
 3. Create an order and open its checkout link.
-4. To pay, use an account with a USDC trustline and Testnet USDC from the [Circle faucet](https://faucet.circle.com).
-5. Approve the payment. The checkout page and the dashboard both update once it is verified.
+4. Connect a wallet at checkout. If it cannot hold USDC yet, choose **Add USDC to wallet**, then get free Testnet USDC
+   from the [Circle faucet](https://faucet.circle.com).
+5. Choose **Pay** and approve it. Do not send by hand from the wallet, where it is easy to pick the wrong token.
+   The checkout page and the dashboard both update once it is verified.
 6. Withdraw from the **Vault** page.
 
 Without a second wallet, you can pay an order from a script that uses a throwaway Testnet account:
@@ -146,7 +181,7 @@ cd backend && npm run build && npm run test:testnet   # the whole API on Testnet
 
 `test:testnet` uses the database in `.env` and real Testnet USDC, which it buys on the Stellar DEX. Stop the API first.
 It covers wrong amounts, wrong assets, duplicates, late payments, tampered transactions, recovery after downtime,
-rescanning, and unauthorized withdrawals.
+rescanning, recovering mistaken tokens, adding USDC to a new wallet, and unauthorized withdrawals.
 
 ## Evidence on Testnet
 
@@ -160,9 +195,12 @@ rescanning, and unauthorized withdrawals.
 | Wrong amount, not accepted | [`4ad42d99…3d60dd`](https://stellar.expert/explorer/testnet/tx/4ad42d991d66316d7d4dfb85c10d2c8389b2d8449ab7bc6387ccf7b3123d60dd) |
 | Wrong asset, not accepted | [`f7a69319…7db237`](https://stellar.expert/explorer/testnet/tx/f7a6931927eeaa60089a70ebdf6dc0f5e0def5e13b5ca395f81172657f7db237) |
 | Owner withdrawal | [`d281cfc4…54affd`](https://stellar.expert/explorer/testnet/tx/d281cfc49c913a0cee831f05e224b883af32c11a55a07ccf1e508d32fd54affd) |
+| Owner recovered XLM sent by mistake | [`c5d78efe…268b7d`](https://stellar.expert/explorer/testnet/tx/c5d78efe0ab6b33c371cca19b5e952b807d2284663a2df10cbc4e9bbf5268b7d) |
+| Payment of 20 USDC on the live site, from the wallet extension | [`8ea309f1…96362f`](https://stellar.expert/explorer/testnet/tx/8ea309f12141010dff3fc1848b7855eb90bbfeadbc25808d76c0b01b9796362f) |
+| Withdrawal on the live site, from the wallet extension | [`8edc400d…fc3442`](https://stellar.expert/explorer/testnet/tx/8edc400ddf3da3c9c3eb7d2e9fcbbaf26f9f330ff6d363f122623f077ffc3442) |
 
-These transactions were signed by throwaway test keys in scripts, not by the wallet extension. Testnet is reset from time
-to time, after which these links stop working.
+Apart from the last two, these were signed by throwaway test keys in scripts. Testnet is reset from time to time, after
+which these links stop working.
 
 ## Known limits
 
@@ -172,4 +210,5 @@ to time, after which these links stop working.
   available there.
 - A regular Stellar payment cannot be sent to a `W...` address. It must be a contract transfer.
 - There are no merchant webhooks, refunds, password resets or email verification yet.
+- A vault's code cannot be upgraded. Vaults deployed before `recover` was added can only release USDC.
 - Run one API instance. Several would stay correct, but would repeat each other's scanning.
