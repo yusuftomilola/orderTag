@@ -18,7 +18,7 @@ Last updated: 26 December 2026
 - [x] Checkout adds USDC to a wallet, warns about a low balance, and names what arrived when a payment is refused
 - [x] `npm run audit:payments`: checks every order in the database against Stellar
 - [x] Tested with a real Varial wallet on the live site: vault, payment, withdrawal
-- [x] Demo video recorded on the live site (3:22, captions, no voice)
+- [x] Demo video recorded on the live site (3:22, captions, no voice), on [YouTube](https://www.youtube.com/watch?v=A_orYS4xEeQ)
 - [x] One-click refunds for payments that were not accepted
 - [x] Guided demo at `/demo`, with built-in Testnet wallets
 - [x] `docker compose up --build` runs everything, tested from a clean copy
@@ -28,7 +28,6 @@ Last updated: 26 December 2026
 
 1. [ ] Register for Stellar Hacks: Full Orbit and submit before 29 December 2026, 21:00 (UTC+1)
 2. [ ] Set a spending limit in Railway
-3. [ ] Review the demo video, then publish it and link it from the README
 
 ## Later
 

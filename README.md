@@ -6,6 +6,9 @@ OrderTag verifies and matches each payment on the blockchain by itself.
 **[Try the live demo](https://ordertag-production.up.railway.app/demo)**: about two minutes, no wallet extension and no
 sign-up.
 
+**[Watch the video](https://www.youtube.com/watch?v=A_orYS4xEeQ)**: the same demo recorded on the live site, with captions
+and no sound.
+
 > OrderTag runs on **Stellar Testnet only**. The vault contract has not been audited. Do not use real funds.
 
 ## For judges
